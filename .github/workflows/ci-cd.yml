@@ -206,12 +206,6 @@ jobs:
           java-version: "21"
           cache: maven
 
-      - name: Download application package
-        uses: actions/download-artifact@v4
-        with:
-          name: serviscep-application
-          path: target
-
       - name: Download Surefire reports
         uses: actions/download-artifact@v4
         with:
@@ -257,8 +251,10 @@ jobs:
 
       - name: Analyze downloaded test reports with AI
         run: |
-          java -jar target/serviscep-0.0.1-SNAPSHOT.jar \
-            --spring.profiles.active=test > "$RUNNER_TEMP/serviscep-ai.log" 2>&1 &
+          ./mvnw --batch-mode -DskipTests test-compile spring-boot:run \
+            -Dspring-boot.run.profiles=test \
+            -Dspring-boot.run.useTestClasspath=true \
+            > "$RUNNER_TEMP/serviscep-ai.log" 2>&1 &
           app_pid=$!
           trap 'kill "$app_pid" 2>/dev/null || true' EXIT
 
