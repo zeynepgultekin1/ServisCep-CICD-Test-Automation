@@ -213,6 +213,36 @@ jobs:
           path: target/surefire-reports
           merge-multiple: true
 
+      - name: Validate AI provider configuration
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          from urllib.parse import urlsplit
+
+          missing = [
+              name
+              for name in ("AI_LLM_MODEL", "AI_LLM_API_KEY")
+              if not os.environ.get(name, "").strip()
+          ]
+          endpoint = os.environ.get("AI_LLM_ENDPOINT", "").strip()
+          try:
+              parsed = urlsplit(endpoint)
+              valid_endpoint = parsed.scheme.lower() == "https" and bool(parsed.hostname)
+          except ValueError:
+              valid_endpoint = False
+
+          if not valid_endpoint:
+              missing.append("AI_LLM_ENDPOINT (must be an HTTPS URL)")
+          if missing:
+              print(
+                  "::error::Configure the required GitHub Actions AI provider settings: "
+                  + ", ".join(missing)
+                  + ". Values are not displayed."
+              )
+              sys.exit(1)
+          PY
+
       - name: Create temporary CI administrator token
         run: |
           python3 - <<'PY' >> "$GITHUB_ENV"
