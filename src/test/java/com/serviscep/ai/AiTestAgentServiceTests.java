@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.file.Path;
 import java.util.List;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -132,6 +133,37 @@ class AiTestAgentServiceTests {
     void runAllowedTest_refusesUnknownTestIdBeforeStartingRunner() {
         assertThrows(InvalidAiOutputException.class,
                 () -> aiTestAgentService.runAllowedTest("user-provided-command"));
+        verify(testRunner, org.mockito.Mockito.never())
+                .run(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void analyzeBuildResults_usesExistingReportsWithoutRunningTests() {
+        when(reportReader.readAll(org.mockito.ArgumentMatchers.any(Path.class)))
+                .thenReturn(new SurefireReportReader.ParsedReport(40, 0, 0, 0, List.of()));
+        when(llmClient.completeJson(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn("""
+                        {"possibleCauses":[],"recommendations":["Tüm raporlar incelendi."]}
+                        """);
+
+        AiBuildAnalysis result = aiTestAgentService.analyzeBuildResults();
+
+        assertEquals("PASSED", result.status());
+        assertEquals(40, result.testsRun());
+        verify(testRunner, org.mockito.Mockito.never())
+                .run(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void analyzeBuildResults_failsWhenLlmIsUnavailable() {
+        when(reportReader.readAll(org.mockito.ArgumentMatchers.any(Path.class)))
+                .thenReturn(new SurefireReportReader.ParsedReport(40, 0, 0, 0, List.of()));
+        when(llmClient.completeJson(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString()))
+                .thenThrow(new LlmUnavailableException("LLM yanıt vermedi."));
+
+        assertThrows(LlmUnavailableException.class, aiTestAgentService::analyzeBuildResults);
         verify(testRunner, org.mockito.Mockito.never())
                 .run(org.mockito.ArgumentMatchers.any());
     }

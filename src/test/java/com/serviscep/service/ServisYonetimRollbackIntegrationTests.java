@@ -22,6 +22,8 @@ import com.serviscep.repository.ServisDurumGecmisiRepository;
 import com.serviscep.repository.ServisTalebiRepository;
 import com.serviscep.entity.PersonelAtamasi;
 import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +54,9 @@ class ServisYonetimRollbackIntegrationTests {
     private ServisTalebiRepository servisTalebiRepository;
 
     @Autowired
+    private DataSource dataSource;
+
+    @Autowired
     private PersonelAtamasiRepository personelAtamasiRepository;
 
     @MockitoSpyBean
@@ -59,6 +64,11 @@ class ServisYonetimRollbackIntegrationTests {
 
     @MockitoSpyBean
     private ServisDurumGecmisiRepository durumGecmisiSpy;
+
+    @BeforeEach
+    void verifyPostgresDatabase() {
+        PostgresTestDatabaseGuard.assertPostgres(dataSource);
+    }
 
     @Test
     void yeniAtamaBasarisizOlursaEskiAktifAtamaRollbackIleKorunur() {

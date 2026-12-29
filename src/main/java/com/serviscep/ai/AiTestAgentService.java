@@ -166,6 +166,27 @@ public class AiTestAgentService {
         );
     }
 
+    public AiBuildAnalysis analyzeBuildResults() {
+        Path reportsDirectory = Path.of(System.getProperty("user.dir"))
+                .resolve("target").resolve("surefire-reports");
+        SurefireReportReader.ParsedReport result = reportReader.readAll(reportsDirectory);
+        if (result.testsRun() == 0) {
+            throw new IllegalStateException("Surefire raporlarında çalıştırılmış test bulunamadı.");
+        }
+        String status = result.failures() > 0 || result.errors() > 0
+                ? "FAILED"
+                : result.skipped() > 0 ? "PASSED_WITH_SKIPS" : "PASSED";
+        AiAnalysis analysis = analyzeResult(status, result);
+        return new AiBuildAnalysis(
+                status,
+                result.testsRun(),
+                result.failures(),
+                result.errors(),
+                result.skipped(),
+                analysis
+        );
+    }
+
     public List<AllowedTestSummary> allowedTests() {
         return AllowedTestCatalog.all().stream()
                 .map(test -> new AllowedTestSummary(test.id(), test.displayName()))

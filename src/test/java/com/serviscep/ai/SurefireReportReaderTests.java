@@ -38,4 +38,33 @@ class SurefireReportReaderTests {
         assertEquals(0, result.skipped());
         assertEquals(1, result.failureDetails().size());
     }
+
+    @Test
+    void readAll_aggregatesActualSurefireTestCases() throws Exception {
+        Files.writeString(temporaryDirectory.resolve("TEST-first.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <testsuite>
+                  <testcase classname="FirstTest" name="passes"/>
+                  <testcase classname="FirstTest" name="fails">
+                    <failure message="expected true">assertion trace</failure>
+                  </testcase>
+                </testsuite>
+                """);
+        Files.writeString(temporaryDirectory.resolve("TEST-second.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <testsuite>
+                  <testcase classname="SecondTest" name="skipped">
+                    <skipped/>
+                  </testcase>
+                </testsuite>
+                """);
+
+        SurefireReportReader.ParsedReport result = reportReader.readAll(temporaryDirectory);
+
+        assertEquals(3, result.testsRun());
+        assertEquals(1, result.failures());
+        assertEquals(0, result.errors());
+        assertEquals(1, result.skipped());
+        assertEquals(1, result.failureDetails().size());
+    }
 }

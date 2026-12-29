@@ -1,5 +1,6 @@
 package com.serviscep.controller;
 
+import com.serviscep.ai.AiBuildAnalysis;
 import com.serviscep.ai.AiScenarioPlan;
 import com.serviscep.ai.AiTestAgentService;
 import com.serviscep.ai.AiTestRunReport;
@@ -25,6 +26,11 @@ public class AiTestAgentController {
     @GetMapping("/catalog")
     public java.util.List<AiTestAgentService.AllowedTestSummary> allowedTests() {
         return aiTestAgentService.allowedTests();
+    }
+
+    @PostMapping("/analyze-build-results")
+    public AiBuildAnalysis analyzeBuildResults() {
+        return aiTestAgentService.analyzeBuildResults();
     }
 
     @PostMapping("/scenarios")

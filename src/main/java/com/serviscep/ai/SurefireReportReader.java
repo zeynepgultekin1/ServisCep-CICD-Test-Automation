@@ -69,6 +69,49 @@ public class SurefireReportReader {
         }
     }
 
+    public ParsedReport readAll(Path reportsDirectory) {
+        if (!Files.isDirectory(reportsDirectory)) {
+            throw new IllegalStateException("Surefire rapor dizini bulunamadı.");
+        }
+
+        int testsRun = 0;
+        int failures = 0;
+        int errors = 0;
+        int skipped = 0;
+        List<String> details = new ArrayList<>();
+        try (var reportFiles = Files.list(reportsDirectory)) {
+            List<Path> reports = reportFiles
+                    .filter(path -> path.getFileName().toString().startsWith("TEST-")
+                            && path.getFileName().toString().endsWith(".xml"))
+                    .sorted()
+                    .toList();
+            if (reports.isEmpty()) {
+                throw new IllegalStateException("Surefire XML raporu bulunamadı.");
+            }
+            for (Path reportPath : reports) {
+                DocumentBuilderFactory factory = secureDocumentBuilderFactory();
+                NodeList testCases = factory.newDocumentBuilder().parse(reportPath.toFile())
+                        .getElementsByTagName("testcase");
+                for (int index = 0; index < testCases.getLength(); index++) {
+                    Element testCase = (Element) testCases.item(index);
+                    testsRun++;
+                    failures += collectCount(testCase, "failure", details);
+                    errors += collectCount(testCase, "error", details);
+                    if (testCase.getElementsByTagName("skipped").getLength() > 0) {
+                        skipped++;
+                    }
+                }
+            }
+        } catch (IOException exception) {
+            throw new IllegalStateException("Surefire rapor dosyaları okunamadı.");
+        } catch (IllegalStateException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new IllegalStateException("Surefire XML raporu çözümlenemedi.");
+        }
+        return new ParsedReport(testsRun, failures, errors, skipped, List.copyOf(details));
+    }
+
     public List<String> readLatestTestNames(Path projectDirectory) {
         Path directory = projectDirectory.resolve("target").resolve("surefire-reports");
         if (!Files.isDirectory(directory)) {
@@ -122,5 +165,33 @@ public class SurefireReportReader {
         String combined = (message + " " + stack).strip();
         details.add(combined.substring(0, Math.min(combined.length(), 4000)));
         return 1;
+    }
+
+    private int collectCount(Element testCase, String elementName, List<String> details) {
+        NodeList nodes = testCase.getElementsByTagName(elementName);
+        if (nodes.getLength() == 0) {
+            return 0;
+        }
+        Element result = (Element) nodes.item(0);
+        if (details.size() < 30) {
+            String message = result.getAttribute("message");
+            String detail = (message + " " + result.getTextContent()).strip();
+            String testName = testCase.getAttribute("classname") + "#"
+                    + testCase.getAttribute("name");
+            details.add((testName + ": " + detail)
+                    .substring(0, Math.min(testName.length() + detail.length() + 2, 4000)));
+        }
+        return 1;
+    }
+
+    private DocumentBuilderFactory secureDocumentBuilderFactory() throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        return factory;
     }
 }
