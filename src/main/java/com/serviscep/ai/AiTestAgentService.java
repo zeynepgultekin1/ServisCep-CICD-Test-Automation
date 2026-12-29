@@ -35,18 +35,21 @@ public class AiTestAgentService {
     private final SurefireReportReader reportReader;
     private final TestInventoryReader testInventoryReader;
     private final AllowedTestRunner testRunner;
+    private final LocalTestReportAnalyzer localTestReportAnalyzer;
 
     public AiTestAgentService(
             LlmClient llmClient,
             ObjectMapper objectMapper,
             SurefireReportReader reportReader,
             TestInventoryReader testInventoryReader,
-            AllowedTestRunner testRunner) {
+            AllowedTestRunner testRunner,
+            LocalTestReportAnalyzer localTestReportAnalyzer) {
         this.llmClient = llmClient;
         this.objectMapper = objectMapper;
         this.reportReader = reportReader;
         this.testInventoryReader = testInventoryReader;
         this.testRunner = testRunner;
+        this.localTestReportAnalyzer = localTestReportAnalyzer;
     }
 
     public AiScenarioPlan generateScenarios(String requirements) {
@@ -142,11 +145,14 @@ public class AiTestAgentService {
             status = "FAILED";
         }
 
+        AiAnalysisSource analysisSource = null;
         AiAnalysis analysis = null;
         String analysisError = null;
         try {
-            analysis = analyzeResult(status, result);
-        } catch (LlmUnavailableException | InvalidAiOutputException exception) {
+            AnalysisResult analysisResult = analyzeWithFallback(status, result);
+            analysisSource = analysisResult.source();
+            analysis = analysisResult.analysis();
+        } catch (InvalidAiOutputException exception) {
             analysisError = exception.getMessage();
         }
         return new AiTestRunReport(
@@ -159,6 +165,7 @@ public class AiTestAgentService {
                 result.skipped(),
                 execution.processExitCode(),
                 result.failureDetails(),
+                analysisSource,
                 analysis,
                 analysisError == null ? execution.executionError() : combineErrors(
                         execution.executionError(), analysisError),
@@ -176,15 +183,27 @@ public class AiTestAgentService {
         String status = result.failures() > 0 || result.errors() > 0
                 ? "FAILED"
                 : result.skipped() > 0 ? "PASSED_WITH_SKIPS" : "PASSED";
-        AiAnalysis analysis = analyzeResult(status, result);
+        AnalysisResult analysisResult = analyzeWithFallback(status, result);
         return new AiBuildAnalysis(
                 status,
                 result.testsRun(),
                 result.failures(),
                 result.errors(),
                 result.skipped(),
-                analysis
+                analysisResult.source(),
+                analysisResult.analysis()
         );
+    }
+
+    private AnalysisResult analyzeWithFallback(
+            String status, SurefireReportReader.ParsedReport result) {
+        try {
+            return new AnalysisResult(AiAnalysisSource.LLM, analyzeResult(status, result));
+        } catch (LlmUnavailableException exception) {
+            return new AnalysisResult(
+                    AiAnalysisSource.LOCAL_FALLBACK,
+                    localTestReportAnalyzer.analyze(result));
+        }
     }
 
     public List<AllowedTestSummary> allowedTests() {
@@ -286,5 +305,8 @@ public class AiTestAgentService {
     }
 
     public record AllowedTestSummary(String id, String name) {
+    }
+
+    private record AnalysisResult(AiAnalysisSource source, AiAnalysis analysis) {
     }
 }

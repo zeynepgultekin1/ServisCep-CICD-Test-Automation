@@ -13,6 +13,7 @@ public record AiTestRunReport(
         int skipped,
         int processExitCode,
         List<String> failureDetails,
+        AiAnalysisSource analysisSource,
         AiAnalysis aiAnalysis,
         String aiAnalysisError,
         Instant completedAt

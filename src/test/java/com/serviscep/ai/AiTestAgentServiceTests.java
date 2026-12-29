@@ -1,6 +1,7 @@
 package com.serviscep.ai;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -34,7 +35,12 @@ class AiTestAgentServiceTests {
     @BeforeEach
     void setUp() {
         aiTestAgentService = new AiTestAgentService(
-                llmClient, new ObjectMapper(), reportReader, testInventoryReader, testRunner);
+                llmClient,
+                new ObjectMapper(),
+                reportReader,
+                testInventoryReader,
+                testRunner,
+                new LocalTestReportAnalyzer());
     }
 
     @Test
@@ -93,7 +99,7 @@ class AiTestAgentServiceTests {
     }
 
     @Test
-    void runAllowedTest_preservesSurefireFailureWhenLlmIsUnavailable() {
+    void runAllowedTest_usesLocalFallbackWhenLlmIsUnavailable() {
         SurefireReportReader.ParsedReport testResult = new SurefireReportReader.ParsedReport(
                 1, 1, 0, 0, List.of("assertion failed"));
         when(testRunner.run(AllowedTestCatalog.require("technician-service-flow")))
@@ -106,7 +112,10 @@ class AiTestAgentServiceTests {
 
         assertEquals("FAILED", report.status());
         assertEquals(1, report.failures());
-        assertEquals("LLM yanıt vermedi.", report.aiAnalysisError());
+        assertEquals(AiAnalysisSource.LOCAL_FALLBACK, report.analysisSource());
+        assertEquals(2, report.aiAnalysis().possibleCauses().size());
+        assertEquals(1, report.aiAnalysis().recommendations().size());
+        assertNull(report.aiAnalysisError());
         assertEquals(List.of("assertion failed"), report.failureDetails());
     }
 
@@ -151,19 +160,43 @@ class AiTestAgentServiceTests {
 
         assertEquals("PASSED", result.status());
         assertEquals(40, result.testsRun());
+        assertEquals(AiAnalysisSource.LLM, result.analysisSource());
         verify(testRunner, org.mockito.Mockito.never())
                 .run(org.mockito.ArgumentMatchers.any());
     }
 
     @Test
-    void analyzeBuildResults_failsWhenLlmIsUnavailable() {
+    void analyzeBuildResults_usesLocalFallbackWhenLlmIsUnavailable() {
         when(reportReader.readAll(org.mockito.ArgumentMatchers.any(Path.class)))
-                .thenReturn(new SurefireReportReader.ParsedReport(40, 0, 0, 0, List.of()));
+                .thenReturn(new SurefireReportReader.ParsedReport(
+                        8,
+                        2,
+                        1,
+                        1,
+                        List.of(
+                                "java.lang.AssertionError: expected 2 but was 3",
+                                "org.postgresql.SQLException: connection refused"
+                        )));
         when(llmClient.completeJson(org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString()))
                 .thenThrow(new LlmUnavailableException("LLM yanıt vermedi."));
 
-        assertThrows(LlmUnavailableException.class, aiTestAgentService::analyzeBuildResults);
+        AiBuildAnalysis result = aiTestAgentService.analyzeBuildResults();
+
+        assertEquals("FAILED", result.status());
+        assertEquals(8, result.testsRun());
+        assertEquals(2, result.failures());
+        assertEquals(1, result.errors());
+        assertEquals(1, result.skipped());
+        assertEquals(AiAnalysisSource.LOCAL_FALLBACK, result.analysisSource());
+        assertEquals(4, result.aiAnalysis().possibleCauses().size());
+        assertEquals(4, result.aiAnalysis().recommendations().size());
+        org.junit.jupiter.api.Assertions.assertTrue(result.aiAnalysis().recommendations().stream()
+                .anyMatch(recommendation -> recommendation.contains("4 test başarıyla tamamlandı")));
+        org.junit.jupiter.api.Assertions.assertTrue(result.aiAnalysis().possibleCauses().stream()
+                .anyMatch(cause -> cause.contains("beklenen ve gerçekleşen değer")));
+        org.junit.jupiter.api.Assertions.assertTrue(result.aiAnalysis().possibleCauses().stream()
+                .anyMatch(cause -> cause.contains("veritabanı veya bağlantı")));
         verify(testRunner, org.mockito.Mockito.never())
                 .run(org.mockito.ArgumentMatchers.any());
     }

@@ -6,6 +6,7 @@ public record AiBuildAnalysis(
         int failures,
         int errors,
         int skipped,
+        AiAnalysisSource analysisSource,
         AiAnalysis aiAnalysis
 ) {
 }

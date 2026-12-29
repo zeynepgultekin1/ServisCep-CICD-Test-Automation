@@ -193,7 +193,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       AI_LLM_API_KEY: ${{ secrets.AI_LLM_API_KEY }}
-      AI_LLM_ENDPOINT: ${{ vars.AI_LLM_ENDPOINT }}
+      AI_LLM_ENDPOINT: ${{ vars.AI_LLM_ENDPOINT || 'http://localhost:1234/v1/chat/completions' }}
       AI_LLM_MODEL: ${{ vars.AI_LLM_MODEL }}
     steps:
       - name: Checkout
@@ -213,34 +213,39 @@ jobs:
           path: target/surefire-reports
           merge-multiple: true
 
-      - name: Validate AI provider configuration
+      - name: Configure optional AI provider or local fallback
         run: |
           python3 - <<'PY'
           import os
-          import sys
           from urllib.parse import urlsplit
 
-          missing = [
-              name
-              for name in ("AI_LLM_MODEL", "AI_LLM_API_KEY")
-              if not os.environ.get(name, "").strip()
-          ]
           endpoint = os.environ.get("AI_LLM_ENDPOINT", "").strip()
+          model = os.environ.get("AI_LLM_MODEL", "").strip()
+          api_key = os.environ.get("AI_LLM_API_KEY", "").strip()
           try:
               parsed = urlsplit(endpoint)
-              valid_endpoint = parsed.scheme.lower() == "https" and bool(parsed.hostname)
+              valid_endpoint = (
+                  parsed.scheme.lower() == "https"
+                  and bool(parsed.hostname)
+                  and parsed.username is None
+                  and parsed.password is None
+              )
           except ValueError:
               valid_endpoint = False
 
-          if not valid_endpoint:
-              missing.append("AI_LLM_ENDPOINT (must be an HTTPS URL)")
-          if missing:
+          if valid_endpoint and model and api_key:
+              print("::notice::AI provider configuration is complete.")
+          else:
+              with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as environment:
+                  environment.write(
+                      "AI_LLM_ENDPOINT=http://localhost:1234/v1/chat/completions\n"
+                  )
+                  environment.write("AI_LLM_MODEL=\n")
+                  environment.write("AI_LLM_API_KEY=\n")
               print(
-                  "::error::Configure the required GitHub Actions AI provider settings: "
-                  + ", ".join(missing)
-                  + ". Values are not displayed."
+                  "::notice::AI provider configuration is unavailable or incomplete; "
+                  "the test report will use local fallback analysis."
               )
-              sys.exit(1)
           PY
 
       - name: Create temporary CI administrator token
